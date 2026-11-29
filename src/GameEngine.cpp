@@ -11,6 +11,7 @@
 #include <filesystem>
 #include <memory>
 #include <random>
+#include <sstream>
 #include <unordered_map>
 #include <stdexcept>
 
@@ -125,6 +126,7 @@ void GameEngine::buildTransitions() {
     transitions["map validated"]["addplayer"] = "players added";
     transitions["players added"]["addplayer"] = "players added";
     transitions["players added"]["gamestart"] = "assign reinforcement";
+    transitions["start"]["tournament"] = "win"; // a tournament plays all its games, then ends
 
     // play phase
     transitions["assign reinforcement"]["issueorder"] = "issue orders";
@@ -192,8 +194,8 @@ void GameEngine::startupPhase() {
         return;
     }
 
-    // play phase begins once gamestart moves the engine to "assign reinforcement"
-    while (currentState != "assign reinforcement") {
+    // play phase begins once gamestart moves the engine to "assign reinforcement"; a finished tournament ends in "win"
+    while (currentState != "assign reinforcement" && currentState != "win") {
         std::cout << "\n[" << currentState << "] Enter command: " << std::flush;
         Command* command = commandProcessor->getCommand();
         if (!command) {
@@ -214,6 +216,7 @@ void GameEngine::startupPhase() {
         else if (name == "validatemap") succeeded = handleValidateMap(*command);
         else if (name == "addplayer")   succeeded = handleAddPlayer(*command);
         else if (name == "gamestart")   succeeded = handleGameStart(*command);
+        else if (name == "tournament")  succeeded = handleTournament(*command);
 
         if (succeeded) {
             processCommand(*command);
@@ -557,4 +560,57 @@ void GameEngine::detach(Observer* observer) {
             player->getOrdersList()->detach(observer);
     }
     Subject::detach(observer);
+}
+
+/**
+ * ==========================================================================================
+ * TOURNAMENT COMMAND
+ * ==========================================================================================
+ */
+
+// placeholder until tournament execution is written: the engine stays in "start"
+bool GameEngine::handleTournament(Command& command) {
+    command.saveEffect("Tournament execution not implemented yet.");
+    return false;
+}
+
+// builds the "Tournament mode:" header and the results table, padding each column to its widest entry
+std::string GameEngine::formatTournamentResults(const TournamentConfig& config,
+                                                const std::vector<std::vector<std::string>>& winners) {
+    const std::vector<std::string>& maps = config.getMapFiles();
+    const std::size_t games = static_cast<std::size_t>(config.getNumberOfGames());
+    if (winners.size() != maps.size()) {
+        throw std::invalid_argument("formatTournamentResults: expected one row of winners per map.");
+    }
+    for (const std::vector<std::string>& row : winners) {
+        if (row.size() != games) {
+            throw std::invalid_argument("formatTournamentResults: expected one winner per game in each row.");
+        }
+    }
+
+    // the table's first row is the game labels; each later row is a map name followed by its winners
+    std::vector<std::vector<std::string>> table(1, std::vector<std::string>(1, ""));
+    for (std::size_t g = 1; g <= games; ++g) table[0].push_back("Game " + std::to_string(g));
+    for (std::size_t m = 0; m < maps.size(); ++m) {
+        table.push_back(std::vector<std::string>(1, maps[m]));
+        table.back().insert(table.back().end(), winners[m].begin(), winners[m].end());
+    }
+
+    std::vector<std::size_t> widths(games + 1, 0);
+    for (const std::vector<std::string>& row : table) {
+        for (std::size_t col = 0; col < row.size(); ++col) widths[col] = std::max(widths[col], row[col].size());
+    }
+
+    const std::size_t columnGap = 3; // spaces between the widest entry of a column and the next column
+    std::ostringstream out;
+    out << config << "Results:\n";
+    for (const std::vector<std::string>& row : table) {
+        // pad every column but the last, so lines carry no trailing spaces
+        for (std::size_t col = 0; col < row.size(); ++col) {
+            out << row[col];
+            if (col + 1 < row.size()) out << std::string(widths[col] - row[col].size() + columnGap, ' ');
+        }
+        out << '\n';
+    }
+    return out.str();
 }

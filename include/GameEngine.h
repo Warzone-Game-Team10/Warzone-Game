@@ -12,6 +12,7 @@ class CommandProcessor;
 class Map;
 class Player;
 class Deck;
+class TournamentConfig;
 
 // GAME ENGINE: controls flow of the game with state, transition & command
 class GameEngine : public ILoggable, public Subject{
@@ -137,4 +138,25 @@ public:
 
 
 
+    /**
+     * ==========================================================================================
+     * TOURNAMENT COMMAND
+     * ==========================================================================================
+     */
+
+    /**
+     * builds the tournament report for the log: the "Tournament mode:" header, then a
+     * "Results:" table with one row per map file and one column per game;
+     * winners[m][g] is the winning strategy (or "Draw") of game g on map m, and
+     * throws std::invalid_argument if winners does not have one row per map and one entry per game
+     */
+    static std::string formatTournamentResults(const TournamentConfig& config,
+                                               const std::vector<std::vector<std::string>>& winners);
+
+private:
+    /**
+     * runs the tournament described by the command's attached settings;
+     * returns true when it finished, otherwise saves an error effect and returns false
+     */
+    bool handleTournament(Command& command);
     };

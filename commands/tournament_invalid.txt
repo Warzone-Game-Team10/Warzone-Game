@@ -1,0 +1,15 @@
+tournament
+tournament -M canada/canada.map -P Aggressive Cheater -G 2
+tournament -M canada/canada.map -P Aggressive Cheater -G 2 -D 20 -X 1
+tournament -M canada/canada.map -M artic/artic.map -P Aggressive Cheater -G 2 -D 20
+tournament -M a.map b.map c.map d.map e.map f.map -P Aggressive Cheater -G 2 -D 20
+tournament -M canada/canada.map canada/canada.map -P Aggressive Cheater -G 2 -D 20
+tournament -M canada/canada.map -P Aggressive -G 2 -D 20
+tournament -M canada/canada.map -P Aggressive Benevolent Neutral Cheater Aggressive -G 2 -D 20
+tournament -M canada/canada.map -P Human Aggressive -G 2 -D 20
+tournament -M canada/canada.map -P Aggressive Random -G 2 -D 20
+tournament -M canada/canada.map -P Aggressive aggressive -G 2 -D 20
+tournament -M canada/canada.map -P Aggressive Cheater -G 6 -D 20
+tournament -M canada/canada.map -P Aggressive Cheater -G 2 -D 9
+tournament -M canada/canada.map -P Aggressive Cheater -G 2 -D 51
+tournament -M canada/canada.map -P Aggressive Cheater -G 3abc -D 20
