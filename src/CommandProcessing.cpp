@@ -13,10 +13,30 @@ namespace {
 const std::string whitespace = " \t\r\n\f\v";
 }
 
-Command::Command(const std::string& text) : text(text) {} // parameterized constructor
-Command::Command(const Command& other) = default; // copy constructor
-Command& Command::operator=(const Command& other) = default; // assignment operator
-Command::~Command() = default; // destructor
+// parameterized constructor
+Command::Command(const std::string& text) : text(text), tournamentConfig(nullptr) {}
+
+// copy constructor: deep copies the tournament settings so each command owns its own
+Command::Command(const Command& other)
+    : ILoggable(other), Subject(other), text(other.text), effect(other.effect),
+      tournamentConfig(other.tournamentConfig ? new TournamentConfig(*other.tournamentConfig) : nullptr) {}
+
+// assignment operator: copies before freeing, so self-assignment and allocation failures are safe
+Command& Command::operator=(const Command& other) {
+    if (this != &other) {
+        TournamentConfig* copy = other.tournamentConfig ? new TournamentConfig(*other.tournamentConfig) : nullptr;
+        ILoggable::operator=(other);
+        Subject::operator=(other);
+        text = other.text;
+        effect = other.effect;
+        delete tournamentConfig;
+        tournamentConfig = copy;
+    }
+    return *this;
+}
+
+// destructor
+Command::~Command() { delete tournamentConfig; }
 
 // returns the original command text
 const std::string& Command::getText() const { return text; }
@@ -139,7 +159,8 @@ bool CommandProcessor::validate(Command* command, const std::string& currentStat
         {"addplayer", true, {"map validated", "players added"}},
         {"gamestart", false, {"players added"}},
         {"replay", false, {"win"}},
-        {"quit", false, {"win"}}
+        {"quit", false, {"win"}},
+        {"tournament", true, {"start"}}
     };
     const std::string name = command->getName();
     if (name.empty()) {
@@ -155,7 +176,7 @@ bool CommandProcessor::validate(Command* command, const std::string& currentStat
             return false;
         }
         for (const auto& state : rule.states) {
-            if (currentState == state) return true;
+            if (currentState == state) return name != "tournament" || validateTournament(command);
         }
         command->saveEffect("Command '" + name + "' is not allowed in state '" + currentState + "'.");
         return false;
@@ -504,4 +525,26 @@ std::ostream& operator<<(std::ostream& out, const TournamentConfig& config) {
     out << "\nP: ";
     for (std::size_t i = 0; i < config.strategies.size(); ++i) out << (i ? ", " : "") << config.strategies[i];
     return out << "\nG: " << config.numberOfGames << "\nD: " << config.maxTurns << '\n';
+}
+
+// checks a tournament command's arguments and saves the reason as its effect when they are invalid
+bool CommandProcessor::validateTournament(Command* command) {
+    TournamentConfig config;
+    std::string error;
+    if (!TournamentConfig::parse(command->getArgument(), config, error)) {
+        command->saveEffect("Invalid tournament command: " + error);
+        return false;
+    }
+    command->setTournamentConfig(config);
+    return true;
+}
+
+// returns the parsed tournament settings, or nullptr if this is not an accepted tournament command
+const TournamentConfig* Command::getTournamentConfig() const { return tournamentConfig; }
+
+// stores a copy of the parsed tournament settings, replacing any previous ones
+void Command::setTournamentConfig(const TournamentConfig& config) {
+    TournamentConfig* copy = new TournamentConfig(config);
+    delete tournamentConfig;
+    tournamentConfig = copy;
 }

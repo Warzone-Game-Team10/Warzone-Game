@@ -54,6 +54,7 @@ class Command: public ILoggable, public Subject {
 private:
     std::string text;
     std::string effect;
+    TournamentConfig* tournamentConfig; // owned; set only when a tournament command is accepted
 
 public:
     explicit Command(const std::string& text = ""); // parameterized constructor
@@ -66,6 +67,11 @@ public:
     std::string getArgument() const; // returns the text after the command name without surrounding whitespace
     const std::string& getEffect() const; // returns the recorded command effect
     void saveEffect(const std::string& effect); // stores the execution outcome or rejection message
+
+    // returns the parsed tournament settings, or nullptr if this is not an accepted tournament command
+    const TournamentConfig* getTournamentConfig() const;
+    // stores a copy of the parsed tournament settings, replacing any previous ones
+    void setTournamentConfig(const TournamentConfig& config);
 
     // stream insertion operator
     friend std::ostream& operator<<(std::ostream& out, const Command& command);
@@ -81,6 +87,9 @@ class CommandProcessor : public ILoggable, public Subject {
 private:
     std::istream* input;
     std::vector<std::unique_ptr<Command>> history;
+
+    // checks a tournament command's arguments and saves the reason as its effect when they are invalid
+    bool validateTournament(Command* command);
 
 protected:
     // reads the next input line and returns false at the end of input
