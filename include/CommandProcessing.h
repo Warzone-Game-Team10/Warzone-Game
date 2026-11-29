@@ -9,6 +9,45 @@
 #include "LoggingObserver.h"
 
 /**
+ * ==========================================================================================
+ * TOURNAMENT COMMAND
+ * ==========================================================================================
+ */
+
+/**
+ * The TournamentConfig class stores the settings of a tournament command:
+ * the map files, the computer player strategies, the number of games per map,
+ * and the maximum number of turns per game
+ */
+class TournamentConfig {
+private:
+    std::vector<std::string> mapFiles;
+    std::vector<std::string> strategies;
+    int numberOfGames;
+    int maxTurns;
+
+public:
+    TournamentConfig(); // default constructor: no maps, no strategies, zero games and turns
+    TournamentConfig(const TournamentConfig& other); // copy constructor
+    TournamentConfig& operator=(const TournamentConfig& other); // assignment operator
+    ~TournamentConfig(); // destructor
+
+    const std::vector<std::string>& getMapFiles() const; // returns the map files in the order given
+    const std::vector<std::string>& getStrategies() const; // returns the strategy names, capitalized
+    int getNumberOfGames() const; // returns the number of games played on each map
+    int getMaxTurns() const; // returns the number of turns after which a game is a draw
+
+    /**
+     * parses the text after "tournament"; on success fills config and returns true,
+     * otherwise leaves config unchanged, stores the reason in error and returns false
+     */
+    static bool parse(const std::string& argument, TournamentConfig& config, std::string& error);
+
+    // stream insertion operator: prints the "Tournament mode:" header of the results report
+    friend std::ostream& operator<<(std::ostream& out, const TournamentConfig& config);
+};
+
+/**
  * The Command class stores a game command and its recorded effect
  */
 class Command: public ILoggable, public Subject {

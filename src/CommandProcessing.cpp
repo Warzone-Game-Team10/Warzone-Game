@@ -5,6 +5,9 @@
 #include <stdexcept>
 #include <filesystem>
 #include <utility>
+#include <algorithm>
+#include <cctype>
+#include <map>
 
 namespace {
 const std::string whitespace = " \t\r\n\f\v";
@@ -303,4 +306,202 @@ void CommandProcessor::attach(Observer* observer) {
 void CommandProcessor::detach(Observer* observer) {
     Subject::detach(observer);
     for (const auto& command : history) command->detach(observer);
+}
+
+
+/**
+ * ==========================================================================================
+ * TOURNAMENT COMMAND
+ * ==========================================================================================
+ */
+
+namespace {
+// the four flags a tournament command uses, in the order missing flags are reported
+const std::vector<std::string> tournamentFlags = {"-M", "-P", "-G", "-D"};
+
+// the computer strategies a tournament accepts, spelled the way they are reported
+const std::vector<std::string> tournamentStrategies = {"Aggressive", "Benevolent", "Neutral", "Cheater"};
+
+// returns whether a token looks like a flag: a dash followed by a letter, so "-2" stays a value
+bool looksLikeFlag(const std::string& token) {
+    return token.size() >= 2 && token[0] == '-' && std::isalpha(static_cast<unsigned char>(token[1]));
+}
+
+// splits text on whitespace and commas, dropping empty pieces
+std::vector<std::string> splitTokens(const std::string& text) {
+    std::vector<std::string> tokens;
+    std::string current;
+    for (char character : text) {
+        if (character == ',' || whitespace.find(character) != std::string::npos) {
+            if (!current.empty()) tokens.push_back(current);
+            current.clear();
+        } else {
+            current += character;
+        }
+    }
+    if (!current.empty()) tokens.push_back(current);
+    return tokens;
+}
+
+// returns a lowercase copy of text
+std::string toLower(const std::string& text) {
+    std::string lower = text;
+    for (char& character : lower) character = static_cast<char>(std::tolower(static_cast<unsigned char>(character)));
+    return lower;
+}
+
+// reads a flag's single value as a whole number in [low, high]; stores an error and returns false otherwise
+bool readWholeNumber(const std::string& flag, const std::vector<std::string>& values,
+                     int low, int high, int& result, std::string& error) {
+    const std::string rangeMessage =
+        flag + " must be a whole number from " + std::to_string(low) + " to " + std::to_string(high) + ".";
+    if (values.size() != 1) {
+        error = rangeMessage + " Got " + std::to_string(values.size()) + " values.";
+        return false;
+    }
+    const std::string& text = values.front();
+    const bool allDigits = !text.empty() && text.size() <= 3 &&
+        text.find_first_not_of("0123456789") == std::string::npos;
+    if (!allDigits) {
+        error = rangeMessage + " Got '" + text + "'.";
+        return false;
+    }
+    result = std::stoi(text);
+    if (result < low || result > high) {
+        error = rangeMessage + " Got " + text + ".";
+        return false;
+    }
+    return true;
+}
+
+/**
+ * groups the values that follow each flag; rejects unknown, repeated, or missing flags
+ * and any text before the first flag
+ */
+bool groupFlagValues(const std::string& argument,
+                     std::map<std::string, std::vector<std::string>>& values, std::string& error) {
+    std::string currentFlag;
+    for (const std::string& token : splitTokens(argument)) {
+        if (!looksLikeFlag(token)) {
+            if (currentFlag.empty()) {
+                error = "Unexpected '" + token + "' before the first flag.";
+                return false;
+            }
+            values[currentFlag].push_back(token);
+            continue;
+        }
+        if (std::find(tournamentFlags.begin(), tournamentFlags.end(), token) == tournamentFlags.end()) {
+            error = "Unknown flag '" + token + "'. Use -M, -P, -G and -D.";
+            return false;
+        }
+        if (values.count(token)) {
+            error = "Flag " + token + " is given more than once.";
+            return false;
+        }
+        values[token]; // record the flag even if no values follow, so it counts as present
+        currentFlag = token;
+    }
+    for (const std::string& flag : tournamentFlags) {
+        if (!values.count(flag)) {
+            error = "Missing flag " + flag + ".";
+            return false;
+        }
+    }
+    return true;
+}
+
+// reads -M: 1 to 5 different map files
+bool readMapFiles(const std::vector<std::string>& values, std::vector<std::string>& maps, std::string& error) {
+    if (values.empty() || values.size() > 5) {
+        error = "-M needs 1 to 5 map files. Got " + std::to_string(values.size()) + ".";
+        return false;
+    }
+    for (const std::string& map : values) {
+        if (std::find(maps.begin(), maps.end(), map) != maps.end()) {
+            error = "Map '" + map + "' is listed more than once. Maps must be different.";
+            return false;
+        }
+        maps.push_back(map);
+    }
+    return true;
+}
+
+// reads -P: 2 to 4 different computer strategies, ignoring case and storing the reported spelling
+bool readStrategies(const std::vector<std::string>& values, std::vector<std::string>& strategies,
+                    std::string& error) {
+    if (values.size() < 2 || values.size() > 4) {
+        error = "-P needs 2 to 4 strategies. Got " + std::to_string(values.size()) + ".";
+        return false;
+    }
+    for (const std::string& name : values) {
+        if (toLower(name) == "human") {
+            error = "Human players cannot take part in a tournament. Use Aggressive, Benevolent, Neutral or Cheater.";
+            return false;
+        }
+        const auto match = std::find_if(tournamentStrategies.begin(), tournamentStrategies.end(),
+            [&name](const std::string& strategy) { return toLower(strategy) == toLower(name); });
+        if (match == tournamentStrategies.end()) {
+            error = "Unknown strategy '" + name + "'. Use Aggressive, Benevolent, Neutral or Cheater.";
+            return false;
+        }
+        if (std::find(strategies.begin(), strategies.end(), *match) != strategies.end()) {
+            error = "Strategy '" + *match + "' is listed more than once. Strategies must be different.";
+            return false;
+        }
+        strategies.push_back(*match);
+    }
+    return true;
+}
+}
+
+// default constructor: no maps, no strategies, zero games and turns
+TournamentConfig::TournamentConfig() : numberOfGames(0), maxTurns(0) {}
+
+// copy constructor
+TournamentConfig::TournamentConfig(const TournamentConfig& other) = default;
+
+// assignment operator
+TournamentConfig& TournamentConfig::operator=(const TournamentConfig& other) = default;
+
+// destructor
+TournamentConfig::~TournamentConfig() = default;
+
+// returns the map files in the order given
+const std::vector<std::string>& TournamentConfig::getMapFiles() const { return mapFiles; }
+
+// returns the strategy names, capitalized
+const std::vector<std::string>& TournamentConfig::getStrategies() const { return strategies; }
+
+// returns the number of games played on each map
+int TournamentConfig::getNumberOfGames() const { return numberOfGames; }
+
+// returns the number of turns after which a game is a draw
+int TournamentConfig::getMaxTurns() const { return maxTurns; }
+
+/**
+ * Parses "-M <maps> -P <strategies> -G <games> -D <turns>".
+ * Flags may come in any order but each exactly once; lists may use commas, spaces, or both.
+ * Fills config only when every rule holds; otherwise stores the first problem found in error
+ */
+bool TournamentConfig::parse(const std::string& argument, TournamentConfig& config, std::string& error) {
+    std::map<std::string, std::vector<std::string>> values;
+    if (!groupFlagValues(argument, values, error)) return false;
+
+    TournamentConfig parsed;
+    if (!readMapFiles(values["-M"], parsed.mapFiles, error)) return false;
+    if (!readStrategies(values["-P"], parsed.strategies, error)) return false;
+    if (!readWholeNumber("-G", values["-G"], 1, 5, parsed.numberOfGames, error)) return false;
+    if (!readWholeNumber("-D", values["-D"], 10, 50, parsed.maxTurns, error)) return false;
+
+    config = parsed;
+    return true;
+}
+
+// stream insertion operator: prints the "Tournament mode:" header of the results report
+std::ostream& operator<<(std::ostream& out, const TournamentConfig& config) {
+    out << "Tournament mode:\nM: ";
+    for (std::size_t i = 0; i < config.mapFiles.size(); ++i) out << (i ? ", " : "") << config.mapFiles[i];
+    out << "\nP: ";
+    for (std::size_t i = 0; i < config.strategies.size(); ++i) out << (i ? ", " : "") << config.strategies[i];
+    return out << "\nG: " << config.numberOfGames << "\nD: " << config.maxTurns << '\n';
 }
