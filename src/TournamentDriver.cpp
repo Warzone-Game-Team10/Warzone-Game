@@ -46,6 +46,8 @@ const TournamentConfig* demonstrateValidFile(FileCommandProcessorAdapter& proces
     check(processor.getCommandCount() == 1, "the valid file holds one command");
     const TournamentConfig* config = processor.getSavedCommand(0)->getTournamentConfig();
     check(config != nullptr, "the valid tournament command is accepted");
+    // validation records no effect on success, so an effect shows the engine ran the tournament handler
+    check(!processor.getSavedCommand(0)->getEffect().empty(), "the engine hands the tournament to its handler");
     check(config->getMapFiles().size() == 3, "three map files are read");
     check(config->getStrategies().size() == 4, "four strategies are read");
     check(config->getNumberOfGames() == 3 && config->getMaxTurns() == 30, "-G 3 and -D 30 are read");

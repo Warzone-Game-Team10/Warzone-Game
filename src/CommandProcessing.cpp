@@ -343,6 +343,9 @@ const std::vector<std::string> tournamentFlags = {"-M", "-P", "-G", "-D"};
 // the computer strategies a tournament accepts, spelled the way they are reported
 const std::vector<std::string> tournamentStrategies = {"Aggressive", "Benevolent", "Neutral", "Cheater"};
 
+// the hint added to strategy errors, listing the strategies above
+const std::string strategyHint = "Use Aggressive, Benevolent, Neutral or Cheater.";
+
 // returns whether a token looks like a flag: a dash followed by a letter, so "-2" stays a value
 bool looksLikeFlag(const std::string& token) {
     return token.size() >= 2 && token[0] == '-' && std::isalpha(static_cast<unsigned char>(token[1]));
@@ -362,6 +365,13 @@ std::vector<std::string> splitTokens(const std::string& text) {
     }
     if (!current.empty()) tokens.push_back(current);
     return tokens;
+}
+
+// joins items with ", " between them
+std::string joinWithCommas(const std::vector<std::string>& items) {
+    std::string joined;
+    for (const std::string& item : items) joined += (joined.empty() ? "" : ", ") + item;
+    return joined;
 }
 
 // returns a lowercase copy of text
@@ -456,13 +466,13 @@ bool readStrategies(const std::vector<std::string>& values, std::vector<std::str
     }
     for (const std::string& name : values) {
         if (toLower(name) == "human") {
-            error = "Human players cannot take part in a tournament. Use Aggressive, Benevolent, Neutral or Cheater.";
+            error = "Human players cannot take part in a tournament. " + strategyHint;
             return false;
         }
         const auto match = std::find_if(tournamentStrategies.begin(), tournamentStrategies.end(),
             [&name](const std::string& strategy) { return toLower(strategy) == toLower(name); });
         if (match == tournamentStrategies.end()) {
-            error = "Unknown strategy '" + name + "'. Use Aggressive, Benevolent, Neutral or Cheater.";
+            error = "Unknown strategy '" + name + "'. " + strategyHint;
             return false;
         }
         if (std::find(strategies.begin(), strategies.end(), *match) != strategies.end()) {
@@ -520,11 +530,11 @@ bool TournamentConfig::parse(const std::string& argument, TournamentConfig& conf
 
 // stream insertion operator: prints the "Tournament mode:" header of the results report
 std::ostream& operator<<(std::ostream& out, const TournamentConfig& config) {
-    out << "Tournament mode:\nM: ";
-    for (std::size_t i = 0; i < config.mapFiles.size(); ++i) out << (i ? ", " : "") << config.mapFiles[i];
-    out << "\nP: ";
-    for (std::size_t i = 0; i < config.strategies.size(); ++i) out << (i ? ", " : "") << config.strategies[i];
-    return out << "\nG: " << config.numberOfGames << "\nD: " << config.maxTurns << '\n';
+    return out << "Tournament mode:\n"
+               << "M: " << joinWithCommas(config.mapFiles) << '\n'
+               << "P: " << joinWithCommas(config.strategies) << '\n'
+               << "G: " << config.numberOfGames << '\n'
+               << "D: " << config.maxTurns << '\n';
 }
 
 // checks a tournament command's arguments and saves the reason as its effect when they are invalid
