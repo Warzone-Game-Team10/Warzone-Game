@@ -1,0 +1,1 @@
+tournament -M canada/canada.map artic/artic.map solar/solar.map -P Aggressive Benevolent Neutral Cheater -G 3 -D 30

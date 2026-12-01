@@ -9,12 +9,52 @@
 #include "LoggingObserver.h"
 
 /**
+ * ==========================================================================================
+ * TOURNAMENT COMMAND
+ * ==========================================================================================
+ */
+
+/**
+ * The TournamentConfig class stores the settings of a tournament command:
+ * the map files, the computer player strategies, the number of games per map,
+ * and the maximum number of turns per game
+ */
+class TournamentConfig {
+private:
+    std::vector<std::string> mapFiles;
+    std::vector<std::string> strategies;
+    int numberOfGames;
+    int maxTurns;
+
+public:
+    TournamentConfig(); // default constructor: no maps, no strategies, zero games and turns
+    TournamentConfig(const TournamentConfig& other); // copy constructor
+    TournamentConfig& operator=(const TournamentConfig& other); // assignment operator
+    ~TournamentConfig(); // destructor
+
+    const std::vector<std::string>& getMapFiles() const; // returns the map files in the order given
+    const std::vector<std::string>& getStrategies() const; // returns the strategy names, capitalized
+    int getNumberOfGames() const; // returns the number of games played on each map
+    int getMaxTurns() const; // returns the number of turns after which a game is a draw
+
+    /**
+     * parses the text after "tournament"; on success fills config and returns true,
+     * otherwise leaves config unchanged, stores the reason in error and returns false
+     */
+    static bool parse(const std::string& argument, TournamentConfig& config, std::string& error);
+
+    // stream insertion operator: prints the "Tournament mode:" header of the results report
+    friend std::ostream& operator<<(std::ostream& out, const TournamentConfig& config);
+};
+
+/**
  * The Command class stores a game command and its recorded effect
  */
 class Command: public ILoggable, public Subject {
 private:
     std::string text;
     std::string effect;
+    TournamentConfig* tournamentConfig; // owned; set only when a tournament command is accepted
 
 public:
     explicit Command(const std::string& text = ""); // parameterized constructor
@@ -27,6 +67,11 @@ public:
     std::string getArgument() const; // returns the text after the command name without surrounding whitespace
     const std::string& getEffect() const; // returns the recorded command effect
     void saveEffect(const std::string& effect); // stores the execution outcome or rejection message
+
+    // returns the parsed tournament settings, or nullptr if this is not an accepted tournament command
+    const TournamentConfig* getTournamentConfig() const;
+    // stores a copy of the parsed tournament settings, replacing any previous ones
+    void setTournamentConfig(const TournamentConfig& config);
 
     // stream insertion operator
     friend std::ostream& operator<<(std::ostream& out, const Command& command);
@@ -42,6 +87,9 @@ class CommandProcessor : public ILoggable, public Subject {
 private:
     std::istream* input;
     std::vector<std::unique_ptr<Command>> history;
+
+    // checks a tournament command's arguments and saves the reason as its effect when they are invalid
+    bool validateTournament(Command* command);
 
 protected:
     // reads the next input line and returns false at the end of input

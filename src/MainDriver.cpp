@@ -9,6 +9,7 @@
 #include "CommandProcessingDriver.h"
 #include "CommandProcessing.h"
 #include "LoggingObserverDriver.h"
+#include "TournamentDriver.h"
 
 #include <exception>
 #include <filesystem>
@@ -21,13 +22,14 @@ void printUsage(std::ostream& out, const char* program) {
     out << "Usage: " << program << " -console\n"
         << "       " << program << " -startup\n"
         << "       " << program << " -file <filename>\n"
-        << "       " << program << " [map|player|playerstrategy|orders|cards|startup|gameplay|all] [maps-directory]\n"
+        << "       " << program << " [map|player|playerstrategy|orders|cards|startup|gameplay|tournament|all] [maps-directory]\n"
         << "       " << program << " [gameengine|commands]\n"
         << "       " << program << " --help\n"
         << "Defaults: all tests, maps/ directory\n"
-        << "Available components: map, player, playerstrategy, orders, cards, startup, gameplay, gameengine, commands\n"
+        << "Available components: map, player, playerstrategy, orders, cards, startup, gameplay, tournament, gameengine, commands\n"
         << "commands: run command-processing tests.\n"
         << "startup: run the scripted startup-phase demonstration.\n"
+        << "tournament: run the tournament command demonstration.\n"
         << "all: run all tests.\n"
         << "-console: type game commands in the terminal.\n"
         << "-startup: interactively run the game startup phase.\n"
@@ -96,7 +98,7 @@ int main(int argc, char* argv[]) {
         const bool knownComponent =
             acceptsMapDirectory || command == "cards" || command == "startup" || command == "gameplay" ||
             command == "gameengine" || command == "commands" || command == "logging" || command == "issue28" ||
-            command == "playerstrategy";
+            command == "playerstrategy" || command == "tournament";
         if (!knownComponent || argc > 3 ||
             (argc == 3 && (!acceptsMapDirectory || std::string_view(argv[2]).starts_with("-")))) {
             return usageError(argv[0], "Invalid driver or launch arguments.");
@@ -178,6 +180,11 @@ int main(int argc, char* argv[]) {
 
         if (command == "commands" || command == "all") {
             passed = testCommandProcessing() && passed;
+        }
+
+        // ASSIGNMENT 3 - PART 2 : tournament command
+        if (command == "tournament" || command == "all") {
+            passed = testTournament() && passed;
         }
 
 

@@ -1,9 +1,9 @@
 CARD_SMOKE_SRCS = $(filter-out src/MainDriver.cpp,$(wildcard src/*.cpp))
 
-output: MainDriver.o MapDriver.o Map.o CardsDriver.o Cards.o Player.o PlayerDriver.o PlayerStrategies.o PlayerStrategyDriver.o Orders.o OrdersDriver.o GameEngineDriver.o GameEngine.o CommandProcessing.o CommandProcessingDriver.o LoggingObserver.o LoggingObserverDriver.o Issue28Driver.o
-	g++ MainDriver.o MapDriver.o Map.o CardsDriver.o Cards.o Player.o PlayerDriver.o PlayerStrategies.o PlayerStrategyDriver.o Orders.o OrdersDriver.o GameEngineDriver.o GameEngine.o CommandProcessing.o CommandProcessingDriver.o LoggingObserver.o LoggingObserverDriver.o Issue28Driver.o -o warzone-tests.exe
+output: MainDriver.o MapDriver.o Map.o CardsDriver.o Cards.o Player.o PlayerDriver.o PlayerStrategies.o PlayerStrategyDriver.o Orders.o OrdersDriver.o GameEngineDriver.o GameEngine.o CommandProcessing.o CommandProcessingDriver.o LoggingObserver.o LoggingObserverDriver.o Issue28Driver.o TournamentDriver.o
+	g++ MainDriver.o MapDriver.o Map.o CardsDriver.o Cards.o Player.o PlayerDriver.o PlayerStrategies.o PlayerStrategyDriver.o Orders.o OrdersDriver.o GameEngineDriver.o GameEngine.o CommandProcessing.o CommandProcessingDriver.o LoggingObserver.o LoggingObserverDriver.o Issue28Driver.o TournamentDriver.o -o warzone-tests.exe
 
-MainDriver.o: src/MainDriver.cpp include/MapDriver.h include/CardsDriver.h include/PlayerDriver.h include/PlayerStrategyDriver.h include/OrdersDriver.h include/GameEngineDriver.h include/CommandProcessingDriver.h
+MainDriver.o: src/MainDriver.cpp include/MapDriver.h include/CardsDriver.h include/PlayerDriver.h include/PlayerStrategyDriver.h include/OrdersDriver.h include/GameEngineDriver.h include/CommandProcessingDriver.h include/TournamentDriver.h
 	g++ -std=c++20 -Iinclude -c src/MainDriver.cpp -o MainDriver.o
 
 MapDriver.o: src/MapDriver.cpp include/Map.h
@@ -57,6 +57,9 @@ LoggingObserverDriver.o: src/LoggingObserverDriver.cpp
 Issue28Driver.o: src/Issue28Driver.cpp include/Issue28Driver.h
 	g++ -std=c++20 -Iinclude -c src/Issue28Driver.cpp -o Issue28Driver.o
 
+TournamentDriver.o: src/TournamentDriver.cpp include/TournamentDriver.h include/CommandProcessing.h include/GameEngine.h include/LoggingObserver.h
+	g++ -std=c++20 -Iinclude -c src/TournamentDriver.cpp -o TournamentDriver.o
+
 run: output
 	./warzone-tests.exe all
 
@@ -75,10 +78,13 @@ run-card-smoke: card-smoke.exe
 run-startup: output
 	./warzone-tests.exe startup
 
+run-tournament: output
+	./warzone-tests.exe tournament
+
 clean:
 	del /Q *.o warzone-tests.exe card-smoke.exe 2>NUL
 
 clear: 
 	rm -f *.o warzone-tests.exe card-smoke.exe
 
-.PHONY: output run run-engine run-playerstrategy run-card-smoke run-startup clean clear
+.PHONY: output run run-engine run-playerstrategy run-card-smoke run-startup run-tournament clean clear
