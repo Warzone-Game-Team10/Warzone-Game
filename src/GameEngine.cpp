@@ -3,6 +3,7 @@
 
 #include "Map.h"
 #include "Player.h"
+#include "PlayerStrategies.h"
 #include "Cards.h"
 #include "Orders.h"
 
@@ -176,6 +177,13 @@ bool GameEngine::processCommand(Command& command) {
     const std::string before = currentState;
     const std::string name = command.getName();
     const std::string argument = command.getArgument();
+    if (name == "tournament") {
+        if (currentState != "start" || !command.getTournamentConfig()) {
+            command.saveEffect("Error: tournament requires a validated command in the start state.");
+            return false;
+        }
+        return handleTournament(command) && processCommand(name);
+    }
     if (!processCommand(name)) {
         command.saveEffect("Transition failed: command '" + name +
                            "' has no transition in state '" + before + "'.");
@@ -216,7 +224,7 @@ void GameEngine::startupPhase() {
         else if (name == "validatemap") succeeded = handleValidateMap(*command);
         else if (name == "addplayer")   succeeded = handleAddPlayer(*command);
         else if (name == "gamestart")   succeeded = handleGameStart(*command);
-        else if (name == "tournament")  succeeded = handleTournament(*command);
+        else if (name == "tournament")  processCommand(*command);
 
         if (succeeded) {
             processCommand(*command);
@@ -568,10 +576,96 @@ void GameEngine::detach(Observer* observer) {
  * ==========================================================================================
  */
 
-// placeholder until tournament execution is written: the engine stays in "start"
+// Runs the tournament with private game state and saves the completed report.
 bool GameEngine::handleTournament(Command& command) {
-    command.saveEffect("Tournament execution not implemented yet.");
-    return false;
+    const TournamentConfig& config = *command.getTournamentConfig();
+    const auto& strategies = config.getStrategies();
+    std::vector<std::unique_ptr<Map>> maps;
+    std::vector<std::filesystem::path> mapPaths;
+    GameEngine game;
+
+    try {
+        for (const std::string& name : config.getMapFiles()) {
+            Command load("loadmap " + name);
+            if (!game.handleLoadMap(load)) {
+                command.saveEffect(load.getEffect());
+                return false;
+            }
+            if (!game.gameMap->validate() ||
+                game.gameMap->getTerritories().size() < strategies.size()) {
+                command.saveEffect("Error: map '" + name + "' is invalid or has too few territories.");
+                return false;
+            }
+            const auto path = std::filesystem::path(MAP_DIRECTORY) / name;
+            for (const auto& previous : mapPaths) {
+                if (std::filesystem::equivalent(previous, path)) {
+                    command.saveEffect("Error: map '" + name + "' is listed more than once.");
+                    return false;
+                }
+            }
+            mapPaths.push_back(path);
+            std::unique_ptr<Map> loaded(game.gameMap);
+            game.gameMap = nullptr;
+            maps.push_back(std::move(loaded));
+        }
+
+        std::vector<std::vector<std::string>> winners;
+        for (const auto& map : maps) {
+            auto& row = winners.emplace_back();
+            for (int number = 0; number < config.getNumberOfGames(); ++number) {
+                game.gameMap = new Map(*map);
+                for (const std::string& name : strategies) {
+                    Command add("addplayer " + name);
+                    if (!game.handleAddPlayer(add)) {
+                        command.saveEffect(add.getEffect());
+                        return false;
+                    }
+                    Player* player = game.players.back();
+                    std::unique_ptr<PlayerStrategy> strategy;
+                    if (name == "Aggressive") {
+                        strategy = std::make_unique<AggressivePlayerStrategy>(player);
+                    } else if (name == "Benevolent") {
+                        strategy = std::make_unique<BenevolentPlayerStrategy>(player);
+                    } else if (name == "Neutral") {
+                        strategy = std::make_unique<NeutralPlayerStrategy>(player);
+                    } else if (name == "Cheater") {
+                        strategy = std::make_unique<CheaterPlayerStrategy>(player);
+                    } else {
+                        command.saveEffect("Error: unknown tournament strategy '" + name + "'.");
+                        return false;
+                    }
+                    player->setStrategy(strategy.get());
+                }
+
+                Command start("gamestart");
+                if (!game.handleGameStart(start)) {
+                    command.saveEffect(start.getEffect());
+                    return false;
+                }
+
+                // Count complete reinforcement, issuing, and execution cycles.
+                game.transition("assign reinforcement");
+                for (int turn = 0; turn < config.getMaxTurns(); ++turn) {
+                    game.removeEliminatedPlayers(game.players);
+                    if (game.detectWinner(game.players) || game.players.empty()) break;
+                    game.reinforcementPhase();
+                    game.issueOrdersPhase();
+                    game.executeOrdersPhase();
+                    if (game.currentState == "win" || game.detectWinner(game.players)) break;
+                }
+
+                Player* winner = game.currentState == "win"
+                    ? game.gameMap->getTerritories().front()->getOwner() : nullptr;
+                row.push_back(winner ? winner->getName() : "Draw");
+                game.clearGame();
+            }
+        }
+        command.saveEffect(formatTournamentResults(config, winners));
+        return true;
+    } catch (const std::exception& error) {
+        command.saveEffect(std::string("Error running tournament: ") + error.what());
+        return false;
+    }
 }
 
 // builds the "Tournament mode:" header and the results table, padding each column to its widest entry
