@@ -3,6 +3,7 @@
 #include <iostream>
 #include <map>
 #include <string>
+#include <memory>
 #include <vector>
 
 #include "LoggingObserver.h"
@@ -159,4 +160,7 @@ private:
      * returns true when it finished, otherwise saves an error effect and returns false
      */
     bool handleTournament(Command& command);
+    std::vector<std::unique_ptr<Map>> loadTournamentMaps(const TournamentConfig& config);
+    void createTournamentPlayers(const TournamentConfig& config);
+    std::string playTournamentGame(const Map& map, const TournamentConfig& config);
     };
