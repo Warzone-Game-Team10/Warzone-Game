@@ -579,93 +579,94 @@ void GameEngine::detach(Observer* observer) {
 // Runs the tournament with private game state and saves the completed report.
 bool GameEngine::handleTournament(Command& command) {
     const TournamentConfig& config = *command.getTournamentConfig();
-    const auto& strategies = config.getStrategies();
-    std::vector<std::unique_ptr<Map>> maps;
-    std::vector<std::filesystem::path> mapPaths;
     GameEngine game;
 
     try {
-        for (const std::string& name : config.getMapFiles()) {
-            Command load("loadmap " + name);
-            if (!game.handleLoadMap(load)) {
-                command.saveEffect(load.getEffect());
-                return false;
-            }
-            if (!game.gameMap->validate() ||
-                game.gameMap->getTerritories().size() < strategies.size()) {
-                command.saveEffect("Error: map '" + name + "' is invalid or has too few territories.");
-                return false;
-            }
-            const auto path = std::filesystem::path(MAP_DIRECTORY) / name;
-            for (const auto& previous : mapPaths) {
-                if (std::filesystem::equivalent(previous, path)) {
-                    command.saveEffect("Error: map '" + name + "' is listed more than once.");
-                    return false;
-                }
-            }
-            mapPaths.push_back(path);
-            std::unique_ptr<Map> loaded(game.gameMap);
-            game.gameMap = nullptr;
-            maps.push_back(std::move(loaded));
-        }
-
+        const auto maps = game.loadTournamentMaps(config);
         std::vector<std::vector<std::string>> winners;
         for (const auto& map : maps) {
             auto& row = winners.emplace_back();
             for (int number = 0; number < config.getNumberOfGames(); ++number) {
-                game.gameMap = new Map(*map);
-                for (const std::string& name : strategies) {
-                    Command add("addplayer " + name);
-                    if (!game.handleAddPlayer(add)) {
-                        command.saveEffect(add.getEffect());
-                        return false;
-                    }
-                    Player* player = game.players.back();
-                    std::unique_ptr<PlayerStrategy> strategy;
-                    if (name == "Aggressive") {
-                        strategy = std::make_unique<AggressivePlayerStrategy>(player);
-                    } else if (name == "Benevolent") {
-                        strategy = std::make_unique<BenevolentPlayerStrategy>(player);
-                    } else if (name == "Neutral") {
-                        strategy = std::make_unique<NeutralPlayerStrategy>(player);
-                    } else if (name == "Cheater") {
-                        strategy = std::make_unique<CheaterPlayerStrategy>(player);
-                    } else {
-                        command.saveEffect("Error: unknown tournament strategy '" + name + "'.");
-                        return false;
-                    }
-                    player->setStrategy(strategy.get());
-                }
-
-                Command start("gamestart");
-                if (!game.handleGameStart(start)) {
-                    command.saveEffect(start.getEffect());
-                    return false;
-                }
-
-                // Count complete reinforcement, issuing, and execution cycles.
-                game.transition("assign reinforcement");
-                for (int turn = 0; turn < config.getMaxTurns(); ++turn) {
-                    game.removeEliminatedPlayers(game.players);
-                    if (game.detectWinner(game.players) || game.players.empty()) break;
-                    game.reinforcementPhase();
-                    game.issueOrdersPhase();
-                    game.executeOrdersPhase();
-                    if (game.currentState == "win" || game.detectWinner(game.players)) break;
-                }
-
-                Player* winner = game.currentState == "win"
-                    ? game.gameMap->getTerritories().front()->getOwner() : nullptr;
-                row.push_back(winner ? winner->getName() : "Draw");
+                row.push_back(game.playTournamentGame(*map, config));
                 game.clearGame();
             }
         }
         command.saveEffect(formatTournamentResults(config, winners));
         return true;
     } catch (const std::exception& error) {
-        command.saveEffect(std::string("Error running tournament: ") + error.what());
+        const std::string message = error.what();
+        command.saveEffect(message.starts_with("Error: ") ? message : "Error: " + message);
         return false;
     }
+}
+
+// Validates all selected maps before gameplay begins.
+std::vector<std::unique_ptr<Map>> GameEngine::loadTournamentMaps(const TournamentConfig& config) {
+    std::vector<std::unique_ptr<Map>> maps;
+    std::vector<std::filesystem::path> mapPaths;
+    for (const std::string& name : config.getMapFiles()) {
+        Command load("loadmap " + name);
+        if (!handleLoadMap(load)) throw std::runtime_error(load.getEffect());
+        if (!gameMap->validate() || gameMap->getTerritories().size() < config.getStrategies().size()) {
+            throw std::runtime_error("map '" + name + "' is invalid or has too few territories.");
+        }
+        const auto path = std::filesystem::path(MAP_DIRECTORY) / name;
+        for (const auto& previous : mapPaths) {
+            if (std::filesystem::equivalent(previous, path)) {
+                throw std::runtime_error("map '" + name + "' is listed more than once.");
+            }
+        }
+        mapPaths.push_back(path);
+        std::unique_ptr<Map> loaded(gameMap);
+        gameMap = nullptr;
+        maps.push_back(std::move(loaded));
+    }
+    return maps;
+}
+
+// Creates the roster and assigns each player its selected computer strategy.
+void GameEngine::createTournamentPlayers(const TournamentConfig& config) {
+    for (const std::string& name : config.getStrategies()) {
+        Command add("addplayer " + name);
+        if (!handleAddPlayer(add)) throw std::runtime_error(add.getEffect());
+
+        Player* player = players.back();
+        std::unique_ptr<PlayerStrategy> strategy;
+        if (name == "Aggressive") {
+            strategy = std::make_unique<AggressivePlayerStrategy>(player);
+        } else if (name == "Benevolent") {
+            strategy = std::make_unique<BenevolentPlayerStrategy>(player);
+        } else if (name == "Neutral") {
+            strategy = std::make_unique<NeutralPlayerStrategy>(player);
+        } else if (name == "Cheater") {
+            strategy = std::make_unique<CheaterPlayerStrategy>(player);
+        } else {
+            throw std::runtime_error("unknown tournament strategy '" + name + "'.");
+        }
+        player->setStrategy(strategy.get());
+    }
+}
+
+// Plays one game and returns the winning strategy or Draw.
+std::string GameEngine::playTournamentGame(const Map& map, const TournamentConfig& config) {
+    gameMap = new Map(map);
+    createTournamentPlayers(config);
+
+    Command start("gamestart");
+    if (!handleGameStart(start)) throw std::runtime_error(start.getEffect());
+
+    transition("assign reinforcement");
+    for (int turn = 0; turn < config.getMaxTurns(); ++turn) {
+        removeEliminatedPlayers(players);
+        if (detectWinner(players) || players.empty()) break;
+        reinforcementPhase();
+        issueOrdersPhase();
+        executeOrdersPhase();
+        if (currentState == "win" || detectWinner(players)) break;
+    }
+
+    Player* winner = currentState == "win" ? gameMap->getTerritories().front()->getOwner() : nullptr;
+    return winner ? winner->getName() : "Draw";
 }
 
 // builds the "Tournament mode:" header and the results table, padding each column to its widest entry

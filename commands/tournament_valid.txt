@@ -1,1 +1,1 @@
-tournament -M canada/canada.map bigeurope/bigeurope.map solar/solar.map -P Aggressive Benevolent Neutral Cheater -G 3 -D 30
+tournament -M canada/canada.map nyc/NYC.map solar/solar.map -P Aggressive Benevolent Neutral Cheater -G 3 -D 30
