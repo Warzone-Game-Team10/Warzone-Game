@@ -3,9 +3,9 @@
 #include "GameEngine.h"
 #include "LoggingObserver.h"
 
-#include <algorithm>  // to check the strategy names 
+#include <algorithm>
 #include <exception>
-#include <fstream>    // to open gamelog.txt 
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <stdexcept>
@@ -33,9 +33,9 @@ void check(bool condition, const std::string& message) {
 
 // reads the current contents of gamelog.txt, or returns an empty string if it does not exist yet
 std::string readLogFile() {
-    std::ifstream in(LOG_FILE); // opens gamelog.txt for reading
+    std::ifstream in(LOG_FILE);
     if (!in) {
-        return "";  // If the file doesn't exist yet or couldn't be opened, (instead of crashing.. ) just return empty text "" 
+        return "";
     }
     std::ostringstream buffer;
     buffer << in.rdbuf();
@@ -88,6 +88,22 @@ void demonstrateInvalidFile(LogObserver& logger) {
     check(state == "start", "the engine stays in start after rejected tournaments");
 }
 
+
+// verifies that a syntactically valid tournament with an invalid map is rejected by GameEngine
+void demonstrateInvalidMapRejection(LogObserver& logger) {
+    std::cout << "\n--- Invalid map rejection during tournament execution ---\n";
+    std::istringstream typed("tournament -M tests/invalid_maps/arbitrary_text.map -P Aggressive Cheater -G 1 -D 10\n");
+    CommandProcessor console(typed);
+    const std::string state = runStartup(console, logger);
+
+    check(console.getCommandCount() == 1, "the invalid-map tournament command is recorded");
+    const Command* command = console.getSavedCommand(0);
+    check(command->getTournamentConfig() != nullptr, "the command passes parsing before map loading");
+    check(command->getEffect().rfind("Error: could not load map file", 0) == 0,
+          "GameEngine rejects the invalid map file");
+    check(state == "start", "the engine stays in start when a tournament map is rejected");
+}
+
 /**
  * types commands as a player would at the console: a valid tournament in any flag order with
  * commas and lowercase names, then a tournament outside the start state, which is rejected
@@ -116,7 +132,8 @@ void demonstrateConsoleInput(LogObserver& logger) {
 }
 
 // prints and verifies the actual tournament results report and confirms it was written to gamelog.txt
-void demonstrateResultsReport(const Command& command, const std::string& newLogContent) {
+std::vector<std::vector<std::string>> demonstrateResultsReport(const Command& command,
+                                                               const std::string& newLogContent) {
     std::cout << "\n--- Tournament results report ---\n";
     const TournamentConfig* config = command.getTournamentConfig();
     check(config != nullptr, "the executed tournament command has parsed settings");
@@ -140,6 +157,7 @@ void demonstrateResultsReport(const Command& command, const std::string& newLogC
     const std::vector<std::string>& maps = config->getMapFiles();
     const std::vector<std::string>& strategies = config->getStrategies();
     const std::size_t expectedGames = static_cast<std::size_t>(config->getNumberOfGames());
+    std::vector<std::vector<std::string>> allResults;
 
     for (const std::string& mapFile : maps) {
         std::string rowLine;
@@ -161,12 +179,37 @@ void demonstrateResultsReport(const Command& command, const std::string& newLogC
         }
         check(results.size() == expectedGames,
               mapFile + " has " + std::to_string(expectedGames) + " results");
+        allResults.push_back(results);
     }
 
     std::string extraLine;
     check(!std::getline(tableStream, extraLine), "the results table has no extra rows");
     check(newLogContent.find("SaveEffect: " + report) != std::string::npos,
           "the tournament report appears in gamelog.txt");
+    return allResults;
+}
+
+// verifies that games reaching the max turn limit without a winner end as Draw
+void demonstrateDrawTournament(LogObserver& logger) {
+    std::cout << "\n--- Draw outcome after reaching max turns (-D 10) ---\n";
+    const std::size_t logSizeBefore = readLogFile().size();
+
+    std::istringstream typed("tournament -M canada/canada.map -P Benevolent Neutral -G 2 -D 10\n");
+    CommandProcessor console(typed);
+    const std::string state = runStartup(console, logger);
+
+    check(state == "win", "the draw tournament ends in win after completing its games");
+    check(console.getCommandCount() == 1, "the draw tournament command is recorded");
+    const Command* command = console.getSavedCommand(0);
+    check(command->getTournamentConfig() != nullptr, "the draw tournament command is accepted");
+
+    const std::string logAfter = readLogFile();
+    check(logAfter.size() >= logSizeBefore, "gamelog.txt grew after running the draw tournament");
+    const std::string newLogContent = logAfter.substr(logSizeBefore);
+
+    const std::vector<std::vector<std::string>> rows = demonstrateResultsReport(*command, newLogContent);
+    check(rows.size() == 1 && rows[0] == std::vector<std::string>{"Draw", "Draw"},
+          "both games end as Draw after reaching the turn limit");
 }
 
 }
@@ -186,8 +229,10 @@ bool testTournament() {
         const std::string newLogContent = logAfterValid.substr(logSizeBefore);
 
         demonstrateInvalidFile(logger);
+        demonstrateInvalidMapRejection(logger);
         demonstrateConsoleInput(logger);
         demonstrateResultsReport(*validCommand, newLogContent);
+        demonstrateDrawTournament(logger);
     } catch (const std::exception& error) {
         std::cout << "FAIL: " << error.what() << '\n';
         return false;
